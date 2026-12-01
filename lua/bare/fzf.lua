@@ -34,6 +34,7 @@ end
 function M.files()
   run("fzf --prompt='Files> '", function(file)
     vim.cmd("edit " .. vim.fn.fnameescape(file))
+    require("bare.options").apply()
     vim.cmd("FileTreeClose")
   end)
 end
@@ -59,6 +60,7 @@ function M.grep()
       vim.cmd("edit " .. vim.fn.fnameescape(file))
       vim.api.nvim_win_set_cursor(0, { tonumber(lnum), tonumber(col) - 1 })
       vim.cmd("normal! zz")
+      require("bare.options").apply()
     end
   end)
 end

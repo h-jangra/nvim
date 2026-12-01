@@ -1,6 +1,9 @@
-local opt = vim.opt
+local M = {}
 
-opt.laststatus = 3
+function M.apply()
+  local opt = vim.opt
+
+  opt.laststatus = 3
 opt.mouse = "a"
 opt.number = true
 opt.wrap = true
@@ -37,3 +40,8 @@ opt.synmaxcol = 240
 opt.timeoutlen = 300
 opt.ttimeoutlen = 10
 opt.updatetime = 200
+end
+
+M.apply()
+
+return M

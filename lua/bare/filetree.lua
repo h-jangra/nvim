@@ -239,8 +239,10 @@ end
 
 local function ensure_editor_options(w)
   if w and vim.api.nvim_win_is_valid(w) then
-    local wo = vim.wo[w]
-    wo.number, wo.relativenumber, wo.signcolumn, wo.wrap = true, true, "yes:1", false
+    local prev = vim.api.nvim_get_current_win()
+    vim.api.nvim_set_current_win(w)
+    require("bare.options").apply()
+    if vim.api.nvim_win_is_valid(prev) then vim.api.nvim_set_current_win(prev) end
   end
   return w
 end
