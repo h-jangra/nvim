@@ -8,6 +8,14 @@ map("n", "<A-q>", "<cmd>qall!<cr>", opts)
 map("n", "<leader>a", "ggVG", { desc = "Select All" })
 map("v", "<leader>s", ":'<,'>sort<CR>")
 
+vim.keymap.set('n', 'j', 'gj', { desc = 'Move down by display line' })
+vim.keymap.set('n', 'k', 'gk', { desc = 'Move up by display line' })
+vim.keymap.set('n', 'h', 'h', { desc = 'Move left' })
+vim.keymap.set('n', 'l', 'l', { desc = 'Move right' })
+
+vim.keymap.set({ 'n', 'v' }, 'j', 'gj')
+vim.keymap.set({ 'n', 'v' }, 'k', 'gk')
+
 map("x", "<leader>=", function()
   local a, b = vim.fn.getpos("v")[2], vim.fn.line(".")
   local first, last = math.min(a, b), math.max(a, b)
