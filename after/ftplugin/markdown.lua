@@ -1,10 +1,5 @@
-require("bare.preview").setup(function(opts)
-  local port = tonumber(opts.args) or 6419
+-- Install https://github.com/jfernandez/mdserve/releases/tag/v1.1.0
+require("bare.preview").setup(function()
   local file = vim.api.nvim_buf_get_name(0)
-
-  vim.defer_fn(function()
-    vim.ui.open("http://localhost:" .. port)
-  end, 700)
-
-  return vim.system({ "grip", file, tostring(port) })
+  return vim.system({ "mdserve", file, "--open" })
 end)

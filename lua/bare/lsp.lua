@@ -83,25 +83,31 @@ local servers = {
   zls = { cmd = { "zls" }, ft = { "zig" } },
 }
 
-local capabilities = vim.lsp.protocol.make_client_capabilities()
-
 local root_markers = {
   ".git", "pom.xml", "build.gradle", "mvnw", "gradlew", "package.json", "Cargo.toml",
   "go.mod", "pyproject.toml", "setup.py", "requirements.txt", ".venv", ".luarc.json", "stylua.toml",
 }
 
+vim.lsp.config("*", { root_markers = root_markers })
 vim.lsp.inlay_hint.enable(true)
 
 for name, cfg in pairs(servers) do
   if vim.fn.executable(cfg.cmd[1]) == 1 then
-    vim.lsp.config[name] = {
+    vim.lsp.config(name, {
       cmd = cfg.cmd,
       filetypes = cfg.ft,
-      root_markers = root_markers,
       settings = cfg.settings,
-      capabilities = capabilities,
-      on_attach = on_attach,
-    }
+    })
     vim.lsp.enable(name)
   end
 end
+
+vim.api.nvim_create_autocmd("LspAttach", {
+  group = vim.api.nvim_create_augroup("BareLspDir", { clear = true }),
+  callback = function(args)
+    local client = vim.lsp.get_client_by_id(args.data.client_id)
+    if client and client.root_dir then
+      vim.cmd.bcd({ args = { client.root_dir }, mods = { emsg_silent = true } })
+    end
+  end,
+})

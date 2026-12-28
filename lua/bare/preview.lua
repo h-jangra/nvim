@@ -21,7 +21,7 @@ function M.setup(opts)
 
   vim.api.nvim_buf_create_user_command(0, "PreviewStop", stop, {})
 
-  vim.api.nvim_create_autocmd("VimLeavePre", { buffer = 0, callback = stop, })
+  vim.api.nvim_create_autocmd("VimLeavePre", { buf = 0, callback = stop, })
 end
 
 return M

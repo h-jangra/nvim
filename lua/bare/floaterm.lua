@@ -32,9 +32,9 @@ function M.open(cmd, title)
   })
 
   M.state.win = win
-  -- vim.wo[win].winpinned = true
+  vim.wo[win].winpinned = true
   if is_new then
-    vim.keymap.set("t", "<Esc>", "<C-\\><C-n>:Floaterm<CR>", { buffer = M.state.buf, silent = true })
+    vim.keymap.set("t", "<Esc>", "<C-\\><C-n>:Floaterm<CR>", { buf = M.state.buf, silent = true })
     vim.fn.termopen(is_cmd and cmd or vim.o.shell)
   end
   vim.cmd.startinsert()

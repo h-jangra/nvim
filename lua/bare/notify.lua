@@ -4,6 +4,7 @@ local ns = vim.api.nvim_create_namespace("bare_notify")
 
 local active, MAX_HISTORY = {}, 100
 local active_win, active_buf, hist_win
+local dismiss = {} -- notif -> vim.async task, so M.clear() can cancel pending timeouts
 
 local levels = {
   [vim.log.levels.ERROR] = { "󰅚 ", "DiagnosticError" },
@@ -50,7 +51,14 @@ local function set_content(buf, lines, hls)
   vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
   vim.api.nvim_buf_clear_namespace(buf, ns, 0, -1)
   for _, h in ipairs(hls) do
-    vim.api.nvim_buf_add_highlight(buf, ns, h[2], h[1], h[3], h[4])
+    local row, group, start_col, end_col = h[1], h[2], math.max(h[3], 0), h[4]
+    local opts = { hl_group = group }
+    if end_col < 0 then
+      opts.end_row, opts.end_col = row + 1, 0
+    else
+      opts.end_col = end_col
+    end
+    vim.api.nvim_buf_set_extmark(buf, ns, row, start_col, opts)
   end
 
   vim.bo[buf].modifiable = false
@@ -101,20 +109,26 @@ function M.notify(msg, level, opts)
     table.remove(M.history, 1)
   end
 
-  vim.defer_fn(function()
+  dismiss[notif] = vim.async.run(function()
+    vim.async.sleep(opts.timeout or 3000)
+    dismiss[notif] = nil
     for i, n in ipairs(active) do
       if n == notif then
         table.remove(active, i)
         break
       end
     end
-    vim.schedule(update_active)
-  end, opts.timeout or 3000)
+    update_active()
+  end)
 
   vim.schedule(update_active)
 end
 
 function M.clear()
+  for _, task in pairs(dismiss) do
+    task:close()
+  end
+  dismiss = {}
   active = {}
   update_active()
 end
@@ -152,15 +166,44 @@ function M.show_history()
         vim.api.nvim_win_close(hist_win, true)
         hist_win = nil
       end
-    end, { buffer = buf, silent = true, nowait = true })
+    end, { buf = buf, silent = true, nowait = true })
   end
   for _, k in ipairs({ "c", "C" }) do
-    vim.keymap.set("n", k, M.clear_history, { buffer = buf, silent = true, nowait = true })
+    vim.keymap.set("n", k, M.clear_history, { buf = buf, silent = true, nowait = true })
   end
 
   if #lines > 0 then
     vim.api.nvim_win_set_cursor(win, { #lines, 0 })
   end
+end
+
+local diag_sig = {}
+
+local function notify_diagnostics(buf)
+  if not vim.api.nvim_buf_is_valid(buf) or buf ~= vim.api.nvim_get_current_buf() then return end
+  local diags = vim.diagnostic.get(buf)
+  local sig = table.concat(vim.tbl_map(function(d)
+    return string.format("%s:%s:%s", d.lnum, d.severity or 0, d.message)
+  end, diags), "\n")
+  if diag_sig[buf] == sig then return end
+  diag_sig[buf] = sig
+  if #diags == 0 then return end
+
+  local sev = vim.diagnostic.severity.HINT
+  for _, d in ipairs(diags) do
+    sev = math.min(sev, d.severity or sev)
+  end
+  local lines = {}
+  for i, d in ipairs(diags) do
+    if i > 5 then
+      lines[#lines + 1] = string.format("… +%d more", #diags - 5)
+      break
+    end
+    local lnum = (d.lnum or 0) + 1
+    local src = d.source and (d.source .. ": ") or ""
+    lines[#lines + 1] = string.format("L%d: %s%s", lnum, src, vim.trim(d.message:gsub("\n", " ")))
+  end
+  vim.notify(table.concat(lines, "\n"), sev, { title = "Diagnostics (" .. #diags .. ")", timeout = 5000 })
 end
 
 function M.setup()
@@ -174,6 +217,18 @@ function M.setup()
         vim.notify("Saved " .. vim.fn.fnamemodify(name, ":~:."), vim.log.levels.INFO)
       end
     end,
+  })
+
+  vim.api.nvim_create_autocmd("DiagnosticChanged", {
+    group = vim.api.nvim_create_augroup("BareNotifyDiagnostics", { clear = true }),
+    callback = function(args)
+      vim.schedule(function() notify_diagnostics(args.buf) end)
+    end,
+  })
+
+  vim.api.nvim_create_autocmd("BufDelete", {
+    group = vim.api.nvim_create_augroup("BareNotifyDiagCleanup", { clear = true }),
+    callback = function(args) diag_sig[args.buf] = nil end,
   })
 
   for _, cmd in ipairs({ "w", "write", "update", "wa", "wall" }) do

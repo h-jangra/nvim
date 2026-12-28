@@ -45,84 +45,67 @@ local builtin = {
   ["]h"] = "Next git hunk",
   ["[b"] = "Prev buffer",
   ["]b"] = "Next buffer",
+  -- Multicursor
+  ["gQ"] = "Restore multicursors",
+  ["zq"] = "Place multicursor",
+  ["]C"] = "Next cursor",
+  ["[C"] = "Prev cursor",
 }
 
 local default_triggers = { "<leader>", "g", "z", "<C-w>", "]", "[" }
-local state = { win = nil, buf = nil, timer = nil, is_running = false }
+local state = { win = nil, buf = nil, is_running = false }
 
 local function term(s)
   return vim.api.nvim_replace_termcodes(s:gsub("<[lL]eader>", vim.g.mapleader or " "), true, true, true)
 end
 
 local function next_key(str, from)
-  local rest = str:sub(from + 1)
-  if rest == "" then
-    return ""
-  end
-  if rest:byte(1) == 128 and #rest >= 3 then
-    return rest:sub(1, 3)
-  end
-  return rest:match("^[%z\1-\127\194-\244][\128-\191]*") or rest:sub(1, 1)
+  return str:sub(from + 1):match("^.[\128-\191]*") or ""
 end
 
 local function key_name(k)
-  if k == " " or k == term("<Space>") then
-    return "<Space>"
+  return k == "\n" and "<CR>" or vim.fn.keytrans(k)
+end
+
+-- Iterate the keycodes of {q} from byte offset {from}: yields key, byte offset.
+local function key_iter(q, from)
+  local i = from or 0
+  return function()
+    local k = next_key(q, i)
+    if k == "" then
+      return nil
+    end
+    local start = i
+    i = i + #k
+    return k, start
   end
-  if k == "\r" or k == "\n" then
-    return "<CR>"
-  end
-  if k == "\t" then
-    return "<Tab>"
-  end
-  local t = vim.fn.keytrans(k)
-  return t ~= "" and t or k
 end
 
 local function format_title(q)
   local leader = term("<leader>")
-  local s = ""
-  local i = 0
+  local s, i = "", 0
   if q:sub(1, #leader) == leader then
-    s = "<leader>"
-    i = #leader
+    s, i = "<leader>", #leader
   end
-  while i < #q do
-    local k = next_key(q, i)
-    if k == "" then
-      break
-    end
+  for k in key_iter(q, i) do
     s = s .. key_name(k)
-    i = i + #k
   end
   return s
 end
 
 local function pop_key(q, root_len)
-  local i = 0
   local last_pos = 0
-  while i < #q do
-    last_pos = i
-    local k = next_key(q, i)
-    if k == "" then
-      break
-    end
-    i = i + #k
+  for _, start in key_iter(q) do
+    last_pos = start
   end
-  if last_pos >= root_len then
-    return q:sub(1, last_pos)
-  end
-  return q:sub(1, root_len)
+  return q:sub(1, math.max(last_pos, root_len))
 end
 
 local function get_mappings(mode)
   local maps = {}
-  for _, m in ipairs(vim.api.nvim_buf_get_keymap(0, mode)) do
-    if m.desc and m.desc ~= "" then
-      maps[term(m.lhs)] = { desc = m.desc, map = m }
-    end
-  end
-  for _, m in ipairs(vim.api.nvim_get_keymap(mode)) do
+  -- Buffer-local mappings take precedence over global ones of the same lhs.
+  local keymaps = vim.list_extend(vim.api.nvim_buf_get_keymap(0, mode), vim.api.nvim_get_keymap(mode))
+  for _, m in ipairs(keymaps) do
     local lhs = term(m.lhs)
     if not maps[lhs] and m.desc and m.desc ~= "" then
       maps[lhs] = { desc = m.desc, map = m }
@@ -164,13 +147,6 @@ local function collect_clues(query, maps)
 end
 
 local function close()
-  if state.timer then
-    pcall(function()
-      state.timer:stop()
-      state.timer:close()
-    end)
-    state.timer = nil
-  end
   if state.win and vim.api.nvim_win_is_valid(state.win) then
     pcall(vim.api.nvim_win_close, state.win, true)
   end
@@ -263,14 +239,13 @@ function M.query(trigger, mode)
   end
 
   state.is_running = true
-  state.timer = vim.uv.new_timer()
-  state.timer:start(20, 0,
-    vim.schedule_wrap(function()
-      if state.is_running and not (state.win and vim.api.nvim_win_is_valid(state.win)) then
-        render(query, maps)
-      end
-    end)
-  )
+  -- Defer the first popup so it does not flash when the next key arrives quickly.
+  local deferred = vim.async.run(function()
+    vim.async.sleep(20)
+    if state.is_running and not (state.win and vim.api.nvim_win_is_valid(state.win)) then
+      render(query, maps)
+    end
+  end)
 
   while state.is_running do
     local ok, char = pcall(vim.fn.getcharstr)
@@ -278,12 +253,9 @@ function M.query(trigger, mode)
       close()
       break
     end
-    if state.timer then
-      pcall(function()
-        state.timer:stop()
-        state.timer:close()
-      end)
-      state.timer = nil
+    if deferred then
+      deferred:close()
+      deferred = nil
     end
 
     if char == "\127" or char == "\8" or char == term("<BS>") then

@@ -1,6 +1,8 @@
 local icons = require("bare.icons")
 
-_G.goto_buf = function(minwid) vim.api.nvim_set_current_buf(minwid) end
+function _G.goto_buf(minwid)
+  vim.api.nvim_set_current_buf(minwid)
+end
 
 local function get_valid_bufs()
   return vim.iter(vim.api.nvim_list_bufs()):filter(function(b)
@@ -14,7 +16,7 @@ function _G.winbar_buffers()
   local cur = vim.api.nvim_get_current_buf()
   local valid = get_valid_bufs()
 
-  local parts = vim.iter(valid):map(function(b)
+  return vim.iter(valid):map(function(b)
     local path = vim.api.nvim_buf_get_name(b)
     local name = path == "" and "Untitled" or vim.fs.basename(path)
     local ft = vim.bo[b].filetype
@@ -23,9 +25,7 @@ function _G.winbar_buffers()
     local mod = vim.bo[b].modified and " 󱇬" or ""
 
     return string.format("%%%d@v:lua.goto_buf@%%#%s# %s %s%s %%X", b, hl, icon, name, mod)
-  end):totable()
-
-  return table.concat(parts, "") .. "%#Normal#"
+  end):join("") .. "%#Normal#"
 end
 
 local function update(ev)

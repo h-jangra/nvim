@@ -6,7 +6,7 @@
 -- </Esc>: cancel | </>: resize
 
 local M = {}
-local uv = vim.uv or vim.loop
+local uv = vim.uv
 local ns = vim.api.nvim_create_namespace("filetree")
 local MIN_WIDTH = 20
 local render
@@ -26,7 +26,8 @@ local state = {
 }
 
 local sel = { anchor = nil, base = nil }
-local has_icons, icons = pcall(require, "bare.icons")
+local icons = require("bare.icons")
+local options = require("bare.options")
 
 local function win() return state.win and vim.api.nvim_win_is_valid(state.win) and state.win end
 local function buf() return state.buf and vim.api.nvim_buf_is_valid(state.buf) and state.buf end
@@ -69,11 +70,9 @@ local function get_icon(name, is_dir, is_expanded)
   if is_dir then
     return is_expanded and " " or " ", "FileTreeFolder" .. (is_expanded and "Expanded" or "Collapsed")
   end
-  if has_icons then
-    local ft = vim.filetype.match({ filename = name }) or name:match("%.([^.]+)$")
-    local icon, hl = icons.get(ft)
-    if icon and icon ~= "" then return icon .. " ", hl end
-  end
+  local ft = vim.filetype.match({ filename = name }) or name:match("%.([^.]+)$")
+  local icon, hl = icons.get(ft)
+  if icon and icon ~= "" then return icon .. " ", hl end
   return "󰈤 ", "FileIconDefault"
 end
 
@@ -98,39 +97,24 @@ end
 
 local function read_dir(path, cache)
   if cache and cache[path] then return cache[path] end
-  local items, ok, dir = {}, pcall(vim.fs.dir, path)
-  if ok and dir then
-    for name, type in dir do
-      local item_path = vim.fs.joinpath(path, name)
-      if state.show_hidden or name:sub(1, 1) ~= "." or state.expanded[item_path] then
-        items[#items + 1] = { name = name, path = item_path, is_dir = (type == "directory") }
-      end
+  local items = {}
+  for name, type, err in vim.fs.dir(path, { plain = true, err = true }) do
+    if err then break end
+    local item_path = vim.fs.joinpath(path, name)
+    if state.show_hidden or name:sub(1, 1) ~= "." or state.expanded[item_path] then
+      items[#items + 1] = { name = name, path = item_path, is_dir = (type == "directory") }
     end
-    table.sort(items, function(a, b)
-      if a.is_dir ~= b.is_dir then return a.is_dir end
-      local na, nb = a.name:lower(), b.name:lower()
-      if na ~= nb then return na < nb end
-      return a.name < b.name
-    end)
   end
+  table.sort(items, function(a, b)
+    if a.is_dir ~= b.is_dir then return a.is_dir end
+    local na, nb = a.name:lower(), b.name:lower()
+    if na ~= nb then return na < nb end
+    return a.name < b.name
+  end)
   if cache then cache[path] = items end
   return items
 end
 
-local function get_compact_dir(it, cache)
-  if not it.is_dir then return it.name, it.path end
-  local parts, cur = { it.name }, it
-  while true do
-    local children = read_dir(cur.path, cache)
-    if #children == 1 and children[1].is_dir then
-      cur = children[1]
-      parts[#parts + 1] = cur.name
-    else
-      break
-    end
-  end
-  return table.concat(parts, "/"), cur.path
-end
 
 local function mark(ctx, line, col, end_col, hl)
   if hl then ctx.extmarks[#ctx.extmarks + 1] = { line = line, col = col, end_col = end_col, hl = hl } end
@@ -161,9 +145,9 @@ local function build_tree(path, depth, ctx)
     mark(ctx, line_idx, conn_start + 1, conn_start + #conn, is_sel and "FileTreeSelected" or "FileTreeIndentGuide")
 
     local git = state.git[it.path]
-    local git_hl = (git and not cut) and (git == "M" and "FileTreeGitModified" or "FileTreeGitUntracked")
+    local git_hl = (git and not cut) and (git.sym == "?" and "FileTreeGitUntracked" or "FileTreeGitModified")
 
-    local name, final_path = get_compact_dir(it, ctx.cache)
+    local name, final_path = it.name, it.path
     ctx.lines[#ctx.lines + 1] = indent .. icon .. name
     ctx.map[#ctx.map + 1] = it
 
@@ -179,31 +163,12 @@ local function build_tree(path, depth, ctx)
   return ctx
 end
 
-local function refresh_git(cb)
+local function refresh_git()
   local r = root()
-  local ok, git_root = pcall(vim.fs.root, r, ".git")
-  if not ok or not git_root then
-    state.git = {}
-    if cb then cb() end
-    return
-  end
-  vim.system({ "git", "-C", r, "status", "--porcelain" }, { text = true }, function(obj)
-    local git = {}
-    if obj.code == 0 and obj.stdout then
-      for line in obj.stdout:gmatch("[^\r\n]+") do
-        local status, file = line:sub(1, 2), line:sub(4)
-        if file:sub(1, 1) == '"' then file = file:sub(2, -2) end
-        if status:match("M") then
-          git[vim.fs.joinpath(r, file)] = "M"
-        elseif status:match("%?%?") or status:match("U") then
-          git[vim.fs.joinpath(r, file)] = "?"
-        end
-      end
-    end
-    vim.schedule(function()
-      state.git = git
-      if cb then cb() else if buf() then render(false) end end
-    end)
+  require("bare.git").status_async(r, function(map)
+    if root() ~= r then return end
+    state.git = map
+    if buf() then render(false) end
   end)
 end
 
@@ -237,16 +202,6 @@ render = function(update_git)
   if update_git then refresh_git() end
 end
 
-local function ensure_editor_options(w)
-  if w and vim.api.nvim_win_is_valid(w) then
-    local prev = vim.api.nvim_get_current_win()
-    vim.api.nvim_set_current_win(w)
-    require("bare.options").apply()
-    if vim.api.nvim_win_is_valid(prev) then vim.api.nvim_set_current_win(prev) end
-  end
-  return w
-end
-
 local function is_valid_target(w)
   return w and vim.api.nvim_win_is_valid(w) and w > 0 and w ~= state.win
       and vim.api.nvim_win_get_config(w).relative == ""
@@ -267,7 +222,7 @@ local function create_target_win()
     vim.api.nvim_set_current_win(state.win)
     vim.cmd("rightbelow vsplit")
     local target = vim.api.nvim_get_current_win()
-    vim.api.nvim_win_set_width(state.win, state.width)
+    vim.api.nvim_win_resize(state.win, state.width, -1)
     return target
   end
   return vim.api.nvim_get_current_win()
@@ -287,7 +242,7 @@ local function open_file()
     local target = get_target_win()
     vim.api.nvim_set_current_win(target)
     vim.cmd("edit " .. vim.fn.fnameescape(it.path))
-    ensure_editor_options(target)
+    options.editor_win(target)
   end
 end
 
@@ -385,7 +340,7 @@ local function select_move(dir)
 end
 
 local function copy_recursive(src, dest)
-  vim.fn.mkdir(vim.fs.dirname(dest), "p")
+  vim.fs.mkdir(vim.fs.dirname(dest), { parents = true })
   local stat = uv.fs_stat(src)
   if stat and stat.type == "directory" then
     return vim.system({ "cp", "-a", src, dest }):wait().code == 0
@@ -399,9 +354,9 @@ local function create_entry(is_dir)
     if not (name and name ~= "") then return end
     local path = vim.fs.joinpath(parent, name)
     if is_dir then
-      vim.fn.mkdir(path, "p")
+      vim.fs.mkdir(path, { parents = true })
     else
-      vim.fn.mkdir(vim.fs.dirname(path), "p")
+      vim.fs.mkdir(vim.fs.dirname(path), { parents = true })
       local f = io.open(path, "w")
       if not f then return end
       f:close()
@@ -424,7 +379,7 @@ local function delete_item()
   vim.ui.input({ prompt = "Delete " .. #ps .. " items? (y/N): " }, function(confirm)
     if not (confirm and confirm:lower() == "y") then return end
     for _, p in ipairs(ps) do
-      vim.fn.delete(p, (vim.fn.isdirectory(p) == 1) and "rf" or "")
+      vim.fs.rm(p, { recursive = true, force = true })
     end
     state.selected = {}
     render(true)
@@ -439,7 +394,7 @@ local function rename_item()
     if not (new_name and new_name ~= "" and new_name ~= old_name) then return end
     local old_path = it.path
     local new_path = vim.fs.joinpath(vim.fs.dirname(old_path), new_name)
-    if os.rename(old_path, new_path) then
+    if uv.fs_rename(old_path, new_path) then
       table.insert(state.undo, {
         type = "rename", old_path = old_path, new_path = new_path, old_name = old_name, new_name = new_name
       })
@@ -477,7 +432,7 @@ local function paste()
   end
 
   local function transfer(src, target)
-    return is_move and os.rename(src, target) or copy_recursive(src, target)
+    return is_move and uv.fs_rename(src, target) or copy_recursive(src, target)
   end
 
   local function bak_name(target)
@@ -498,7 +453,8 @@ local function paste()
     if src == target then return process(idx + 1) end
 
     local function apply(bak)
-      if bak then os.rename(target, bak) elseif uv.fs_stat(target) then vim.fn.delete(target, is_dir and "rf" or "") end
+      if bak then uv.fs_rename(target, bak) elseif uv.fs_stat(target) then vim.fs.rm(target,
+          { recursive = is_dir, force = true }) end
       if transfer(src, target) then
         table.insert(pasted, name)
         table.insert(undo_items, { src = src, target = target, is_dir = is_dir, bak_path = bak })
@@ -532,12 +488,12 @@ local function undo_operation()
 
   if act.type == "create" then
     if uv.fs_stat(act.path) then
-      vim.fn.delete(act.path, act.is_dir and "rf" or "")
+      vim.fs.rm(act.path, { recursive = act.is_dir, force = true })
       vim.notify("Undid creation: " .. act.name)
     end
   elseif act.type == "rename" then
     if uv.fs_stat(act.new_path) then
-      os.rename(act.new_path, act.old_path)
+      uv.fs_rename(act.new_path, act.old_path)
       state.expanded[act.old_path], state.expanded[act.new_path] = state.expanded[act.new_path], nil
       vim.notify("Undid rename: " .. act.new_name .. " -> " .. act.old_name)
     end
@@ -545,8 +501,9 @@ local function undo_operation()
     local count = 0
     for _, it in ipairs(act.items) do
       if uv.fs_stat(it.target) then
-        if act.type == "copy" then vim.fn.delete(it.target, it.is_dir and "rf" or "") else os.rename(it.target, it.src) end
-        if it.bak_path and uv.fs_stat(it.bak_path) then os.rename(it.bak_path, it.target) end
+        if act.type == "copy" then vim.fs.rm(it.target, { recursive = it.is_dir, force = true }) else uv.fs_rename(
+          it.target, it.src) end
+        if it.bak_path and uv.fs_stat(it.bak_path) then uv.fs_rename(it.bak_path, it.target) end
         count = count + 1
       end
     end
@@ -561,11 +518,13 @@ local function resize(delta)
 end
 
 local function setup_buffer()
+  local stale = vim.fn.bufnr("FileTree")
+  if stale ~= -1 then pcall(vim.api.nvim_buf_delete, stale, { force = true }) end
   state.buf = vim.api.nvim_create_buf(false, true)
   vim.api.nvim_buf_set_name(state.buf, "FileTree")
   local bo = vim.bo[state.buf]
   bo.bufhidden, bo.filetype, bo.buftype, bo.swapfile, bo.buflisted = "hide", "filetree", "nofile", false, false
-  local opts = { buffer = state.buf, silent = true, nowait = true }
+  local opts = { buf = state.buf, silent = true, nowait = true }
   local maps = {
     { { "<CR>", "l", "<2-LeftMouse>" }, open_file },
     { "h",                              collapse },
@@ -575,10 +534,10 @@ local function setup_buffer()
     end },
     { { "j", "<Down>" }, function() move_cursor(1) end },
     { { "k", "<Up>" },   function() move_cursor(-1) end },
-    { "J", function() select_move(1) end },
-    { "K", function() select_move(-1) end },
-    { "<S-Down>", function() move_cursor(1, true) end },
-    { "<S-Up>",   function() move_cursor(-1, true) end },
+    { "J",               function() select_move(1) end },
+    { "K",               function() select_move(-1) end },
+    { "<S-Down>",        function() move_cursor(1, true) end },
+    { "<S-Up>",          function() move_cursor(-1, true) end },
     { "H", function()
       state.show_hidden = not state.show_hidden; render(true)
     end },
@@ -659,7 +618,7 @@ end
 
 function M.reveal(target)
   local current_buf = target or vim.api.nvim_buf_get_name(0)
-  if current_buf:find("FileTree") then return end
+  if current_buf == "FileTree" then return end
   if not win() then M.open() end
   if current_buf == "" then return end
 
@@ -678,8 +637,34 @@ function M.reveal(target)
   set_cursor_to_path(current_buf)
 end
 
+function M.refresh(update_git)
+  if buf() then render(update_git ~= false) end
+end
+
+function M.set_root(path)
+  state.root = path and vim.fn.fnamemodify(path, ":p"):gsub("/$", "") or nil
+  if buf() then render(true) end
+end
+
 function M.setup()
   setup_highlights()
+
+  -- Clean up an orphan FileTree buffer left by a restart/reload (state was reset but the named buffer survived).
+  local stale = vim.fn.bufnr("FileTree")
+  if stale ~= -1 and stale ~= state.buf then
+    for _, w in ipairs(vim.fn.win_findbuf(stale)) do
+      if vim.api.nvim_win_is_valid(w) and #vim.api.nvim_list_wins() > 1 then
+        pcall(vim.api.nvim_win_close, w, true)
+      end
+    end
+    pcall(vim.api.nvim_buf_delete, stale, { force = true })
+  end
+
+  vim.api.nvim_create_autocmd("VimLeavePre", {
+    callback = function()
+      if win() then M.close() end
+    end,
+  })
 
   vim.api.nvim_create_autocmd("ColorScheme", {
     callback = function()
@@ -698,29 +683,29 @@ function M.setup()
     local ft_win = win()
     if not ft_win then return end
     for _, w in ipairs(vim.api.nvim_tabpage_list_wins(0)) do
-      if is_valid_target(w) then return vim.api.nvim_win_set_width(ft_win, state.width) end
+      if is_valid_target(w) then return vim.api.nvim_win_resize(ft_win, state.width, -1) end
     end
     vim.api.nvim_set_current_win(ft_win)
     vim.cmd("rightbelow vsplit")
     local w = vim.api.nvim_get_current_win()
     vim.api.nvim_win_set_buf(w, vim.api.nvim_create_buf(true, false))
-    ensure_editor_options(w)
-    if win() then vim.api.nvim_win_set_width(state.win, state.width) end
+    options.editor_win(w)
+    if win() then vim.api.nvim_win_resize(state.win, state.width, -1) end
   end
 
   vim.api.nvim_create_autocmd({ "BufWinEnter", "BufEnter" }, {
     nested = true,
     callback = function(ev)
-      local w, b = vim.api.nvim_get_current_win(), ev.buf
+      local w, b = ev.win, ev.buf
       if not win() or w ~= state.win then return end
       if buf() and b ~= state.buf and vim.bo[b].filetype ~= "filetree" and vim.bo[b].buftype == "" then
         vim.api.nvim_win_set_buf(state.win, state.buf)
         local target_win = get_target_win()
         vim.api.nvim_set_current_win(target_win)
         vim.api.nvim_win_set_buf(target_win, b)
-        ensure_editor_options(target_win)
+        options.editor_win(target_win)
       end
-      if win() then vim.api.nvim_win_set_width(state.win, state.width) end
+      if win() then vim.api.nvim_win_resize(state.win, state.width, -1) end
     end,
   })
 

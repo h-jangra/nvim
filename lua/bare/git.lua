@@ -54,7 +54,7 @@ local function parse_status_output(stdout, root)
   for line in stdout:gmatch("[^\r\n]+") do
     local x, y = line:sub(1, 1), line:sub(2, 2)
     local p = line:sub(4):match(" %-> (.+)$") or line:sub(4)
-    local full = vim.fs.normalize(vim.fs.joinpath(root, (p:gsub('^"', ""):gsub('"$', ""))))
+    local full = vim.fs.normalize(vim.fs.joinpath(root, (p:gsub('^"', ""):gsub('"$', ""))), { plain = true })
 
     local sym, hl, status = "~", "BareGitChange", "modified"
     if x == "?" or y == "?" then
@@ -82,46 +82,24 @@ local function parse_status_output(stdout, root)
   return map
 end
 
-function M.status(dir)
-  dir = dir and vim.fs.normalize(dir) or vim.fn.getcwd()
-  local ok, root = pcall(vim.fs.root, dir, ".git")
-  if not ok or not root then
-    return {}
-  end
-
-  local res = vim.system({ "git", "-C", root, "status", "--porcelain=v1", "-uall" }, { text = true }):wait()
-  if res.code ~= 0 or not res.stdout or res.stdout == "" then
-    return {}
-  end
-  return parse_status_output(res.stdout, root)
-end
-
 function M.status_async(dir, cb)
   dir = dir and vim.fs.normalize(dir) or vim.fn.getcwd()
   local ok, root = pcall(vim.fs.root, dir, ".git")
   if not ok or not root then
-    if cb then
-      cb({})
-    end
+    if cb then cb({}) end
     return
   end
 
   vim.system({ "git", "-C", root, "status", "--porcelain=v1", "-uall" }, { text = true }, function(res)
     vim.schedule(function()
+      if not cb then return end
       if res.code ~= 0 or not res.stdout or res.stdout == "" then
-        if cb then
-          cb({})
-        end
-        return
+        return cb({})
       end
-      if cb then
-        cb(parse_status_output(res.stdout, root))
-      end
+      cb(parse_status_output(res.stdout, root))
     end)
   end)
 end
-
-M.get_status = M.status
 
 local function clear(buf)
   if api.nvim_buf_is_valid(buf) then

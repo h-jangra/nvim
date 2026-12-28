@@ -9,6 +9,7 @@ local icons = {
   csv = { "", "#50ad47" },
   default = { "", "#a8b9cc" },
   dockerfile = { "", "#2496ed" },
+  dosini = { "", "#2496ed" },
   gif = { "󰵸", "#a074c4" },
   gitignore = { "", "#f54d27" },
   go = { "", "#00add8" },
@@ -23,10 +24,13 @@ local icons = {
   jpeg = { "", "#a074c4" },
   jpg = { "󰈥", "#a074c4" },
   json = { "", "#cbcb41" },
+  kitty = { "󰄛", "#784421" },
   lock = { "", "#bbbbbb" },
   log = { "", "#51a0cf" },
   lua = { "󰢱", "#51a0cf" },
+  make = { "󱁤", "#51a0cf" },
   markdown = { "󰂺", "#519aba" },
+  meson = { "󰬔", "#519aba" },
   mp4 = { "", "#a074c4" },
   nim = { "", "#ffe953" },
   pdf = { "󰈦", "#b30b00" },
@@ -37,11 +41,11 @@ local icons = {
   rust = { "", "#ef4c23" },
   sass = { "", "#cd6799" },
   scss = { "", "#cd6799" },
-  sh = { "󰯁", "#89e051" },
+  sh = { "", "#89e051" },
   sql = { "", "#e38c00" },
   svg = { "󰜡", "#ffb13b" },
   tar = { "", "#eca517" },
-  text = { "", "#89e051" },
+  text = { "󰦨", "#89e051" },
   toml = { "", "#9c4221" },
   typescript = { "", "#3178c6" },
   typescriptreact = { "", "#61dafb" },
@@ -55,11 +59,10 @@ local icons = {
 }
 
 local cache = {}
-local defined = {}
 
 vim.api.nvim_create_autocmd("ColorScheme", {
   callback = function()
-    defined = {}
+    cache = {}
   end,
 })
 
@@ -70,12 +73,8 @@ function M.get(ft)
 
   if not hl then
     hl = "FileIcon" .. key:gsub("^%l", string.upper):gsub("[^%w]", "")
-    cache[key] = hl
-  end
-
-  if not defined[hl] then
     vim.api.nvim_set_hl(0, hl, { fg = item[2], bold = true })
-    defined[hl] = true
+    cache[key] = hl
   end
 
   return item[1], hl
@@ -83,10 +82,6 @@ end
 
 function M.get_icon(ft)
   return (M.get(ft))
-end
-
-function M.get_hl(ft)
-  return select(2, M.get(ft))
 end
 
 return M

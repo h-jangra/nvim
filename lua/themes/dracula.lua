@@ -1,30 +1,29 @@
--- Dracula (muted accents for long sessions)
+-- Dracula
 return require("themes.common").create("dracula", {
-  rosewater = "#dedfda",
-  flamingo = "#dba2c3",
-  pink = "#dba2c3",
-  mauve = "#bcaad6",
+  bg = "#282a36",
+  bg_alt = "#21222c",
+  bg_dark = "#191a21",
+
+  fg = "#dedfda",
+  fg_muted = "#bcbcb6",
+  fg_subtle = "#7f8bb5",
+
+  accent = "#bcaad6",
+  accent_alt = "#bcaad6",
+
   red = "#db9292",
-  maroon = "#db9292",
-  peach = "#dbbd9c",
+  orange = "#dbbd9c",
   yellow = "#d3d7a8",
   green = "#8ed7a0",
-  teal = "#a9d1da",
-  sky = "#a9d1da",
-  sapphire = "#a9d1da",
+  cyan = "#a9d1da",
   blue = "#bcaad6",
-  lavender = "#bcaad6",
-  text = "#dedfda",
-  subtext1 = "#cfcfc9",
-  subtext0 = "#bcbcb6",
-  overlay2 = "#8f9bc5",
-  overlay1 = "#7f8bb5",
-  overlay0 = "#6f7ba0",
-  surface2 = "#6272a4",
-  surface1 = "#44475a",
-  surface0 = "#3a3d4d",
-  base = "#282a36",
-  mantle = "#21222c",
-  crust = "#191a21",
+  purple = "#bcaad6",
+  pink = "#dba2c3",
+
+  border = "#44475a",
+  border_muted = "#3a3d4d",
+  selection = "#44475a",
+  highlight = "#6272a4",
+
   none = "NONE",
 })

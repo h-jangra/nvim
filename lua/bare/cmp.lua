@@ -1,3 +1,4 @@
+-- Native LSP completion
 vim.opt.pumheight = 10
 vim.opt.completeopt = { "menu", "menuone", "noselect", "popup", "nosort" }
 vim.opt.complete = "o,.,w,b"
@@ -15,9 +16,9 @@ local icons = {
   Property = "󰜢",
   Unit = "󰑭",
   Value = "󰎠",
-  Enum = "",
+  Enum = "",
   Keyword = "󰌋",
-  Snippet = "",
+  Snippet = "",
   Color = "󰏘",
   File = "󰈙",
   Reference = "󰈇",
@@ -25,7 +26,7 @@ local icons = {
   EnumMember = "󰒻",
   Constant = "󰏿",
   Struct = "󰙅",
-  Event = "",
+  Event = "",
   Operator = "󰆕",
   TypeParameter = "󰊄",
 }
@@ -42,14 +43,16 @@ end
 vim.api.nvim_create_autocmd("LspAttach", {
   callback = function(args)
     local client = vim.lsp.get_client_by_id(args.data.client_id)
-    if not client:supports_method("textDocument/completion") then return end
+    if not client or not client:supports_method("textDocument/completion") then return end
 
-    local chars = client.server_capabilities.completionProvider.triggerCharacters or {}
+    local provider = client.server_capabilities.completionProvider or {}
+    local chars = provider.triggerCharacters or {}
     for c in ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$@"):gmatch(".") do
       if not vim.tbl_contains(chars, c) then table.insert(chars, c) end
     end
+    provider.triggerCharacters = chars
+    client.server_capabilities.completionProvider = provider
 
-    client.server_capabilities.completionProvider.triggerCharacters = chars
     vim.lsp.completion.enable(true, client.id, args.buf, {
       autotrigger = true,
       convert = format,

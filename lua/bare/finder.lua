@@ -20,7 +20,6 @@ vim.keymap.set("n", "<leader>h", ":tab h ", { desc = "Open Help File" })
 vim.api.nvim_create_autocmd("CmdlineChanged", {
 	pattern = ":*",
 	callback = function()
-		vim.fn.wildmenumode()
 		vim.fn.wildtrigger()
 	end,
 })

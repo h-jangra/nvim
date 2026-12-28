@@ -1,44 +1,43 @@
 local map = vim.keymap.set
 local opts = { silent = true }
 
+vim.keymap.set('n', '-', '<Plug>(nvim-dir-up)')
 map("n", "<Esc>", "<cmd>nohlsearch<cr>", opts)
 map("n", "<C-s>", "<cmd>silent write<cr>", opts)
 map("n", "<leader>o", "<cmd>silent update<cr>:source %<cr>", { desc = "Save & Reload" })
 map("n", "<A-q>", "<cmd>qall!<cr>", opts)
 map("n", "<leader>a", "ggVG", { desc = "Select All" })
-map("v", "<leader>s", ":'<,'>sort<CR>")
+map("v", "<leader>s", ":'<,'>sort<CR>", { desc = "Sort Selection" })
 
-vim.keymap.set('n', 'j', 'gj', { desc = 'Move down by display line' })
-vim.keymap.set('n', 'k', 'gk', { desc = 'Move up by display line' })
-vim.keymap.set('n', 'h', 'h', { desc = 'Move left' })
-vim.keymap.set('n', 'l', 'l', { desc = 'Move right' })
-
-vim.keymap.set({ 'n', 'v' }, 'j', 'gj')
-vim.keymap.set({ 'n', 'v' }, 'k', 'gk')
+map({ "n", "v" }, "j", "gj", { desc = "Move down by display line" })
+map({ "n", "v" }, "k", "gk", { desc = "Move up by display line" })
 
 map("x", "<leader>=", function()
   local a, b = vim.fn.getpos("v")[2], vim.fn.line(".")
   local first, last = math.min(a, b), math.max(a, b)
-  local sep = vim.fn.input("Delimiter: ")
-  if sep == "" then return end
+  local bufnr = vim.api.nvim_get_current_buf()
 
-  local rows, widths = {}, {}
-  for i, line in ipairs(vim.api.nvim_buf_get_lines(0, first - 1, last, false)) do
-    rows[i] = vim.split(line, sep, { plain = true })
-    for j, cell in ipairs(rows[i]) do
-      rows[i][j] = vim.trim(cell)
-      widths[j] = math.max(widths[j] or 0, #rows[i][j])
+  vim.ui.input({ prompt = "Delimiter: " }, function(sep)
+    if not sep or sep == "" then return end
+
+    local rows, widths = {}, {}
+    for i, line in ipairs(vim.api.nvim_buf_get_lines(bufnr, first - 1, last, false)) do
+      rows[i] = vim.split(line, sep, { plain = true })
+      for j, cell in ipairs(rows[i]) do
+        rows[i][j] = vim.trim(cell)
+        widths[j] = math.max(widths[j] or 0, #rows[i][j])
+      end
     end
-  end
 
-  for i, row in ipairs(rows) do
-    for j, cell in ipairs(row) do
-      row[j] = cell .. string.rep(" ", widths[j] - #cell)
+    for i, row in ipairs(rows) do
+      for j, cell in ipairs(row) do
+        row[j] = cell .. string.rep(" ", widths[j] - #cell)
+      end
+      rows[i] = table.concat(row, " " .. sep .. " "):gsub("%s+$", "")
     end
-    rows[i] = table.concat(row, " " .. sep .. " "):gsub("%s+$", "")
-  end
 
-  vim.api.nvim_buf_set_lines(0, first - 1, last, false, rows)
+    vim.api.nvim_buf_set_lines(bufnr, first - 1, last, false, rows)
+  end)
 end, { desc = "Align Columns" })
 
 -- Explorer
@@ -63,10 +62,9 @@ map("n", "<leader>z", function()
 end, { desc = "Close all but current" })
 
 -- Window navigation
-map("n", "<C-h>", "<C-w>h", opts)
-map("n", "<C-j>", "<C-w>j", opts)
-map("n", "<C-k>", "<C-w>k", opts)
-map("n", "<C-l>", "<C-w>l", opts)
+for _, k in ipairs({ "h", "j", "k", "l" }) do
+  map("n", "<C-" .. k .. ">", "<C-w>" .. k, opts)
+end
 
 map("n", "n", "nzzzv", opts)
 map("n", "N", "Nzzzv", opts)
@@ -84,14 +82,6 @@ map("v", "<A-k>", ":m '<-2<cr>gv=gv", opts)
 -- Delete/change (don't yank)
 map("v", "x", '"_x', opts)
 map("v", "c", '"_c', opts)
-
--- Find and replace
-map("n", "<leader>fr", function()
-  local find = vim.fn.input("Find: ")
-  if find == "" then return end
-  local replace = vim.fn.input("Replace: ")
-  vim.cmd("%s/" .. find .. "/" .. replace .. "/gc")
-end, { desc = "Find & Replace" })
 
 -- Copy diagnostics to clipboard
 map("n", "<leader>cd", function()
@@ -125,16 +115,23 @@ map("n", "<leader>xX", function()
   vim.fn.setqflist(vim.diagnostic.toqflist(vim.diagnostic.get(0)), "r")
   vim.cmd("copen")
 end, { desc = "Buffer Diagnostics" })
-map("n", "]d", function() vim.diagnostic.jump({ count = 1, float = true }) end, { desc = "Next Diagnostic" })
-map("n", "[d", function() vim.diagnostic.jump({ count = -1, float = true }) end, { desc = "Prev Diagnostic" })
-map("n", "]e", function() vim.diagnostic.jump({ count = 1, severity = vim.diagnostic.severity.ERROR }) end,
-  { desc = "Next Error" })
-map("n", "[e", function() vim.diagnostic.jump({ count = -1, severity = vim.diagnostic.severity.ERROR }) end,
-  { desc = "Prev Error" })
-map("n", "]w", function() vim.diagnostic.jump({ count = 1, severity = vim.diagnostic.severity.WARN }) end,
-  { desc = "Next Warning" })
-map("n", "[w", function() vim.diagnostic.jump({ count = -1, severity = vim.diagnostic.severity.WARN }) end,
-  { desc = "Prev Warning" })
+
+local function jump_diag(count, severity)
+  vim.diagnostic.jump({
+    count = count,
+    severity = severity,
+    on_jump = function(d)
+      if d then vim.diagnostic.open_float({ border = "rounded" }) end
+    end,
+  })
+end
+
+map("n", "]d", function() jump_diag(1) end, { desc = "Next Diagnostic" })
+map("n", "[d", function() jump_diag(-1) end, { desc = "Prev Diagnostic" })
+map("n", "]e", function() jump_diag(1, vim.diagnostic.severity.ERROR) end, { desc = "Next Error" })
+map("n", "[e", function() jump_diag(-1, vim.diagnostic.severity.ERROR) end, { desc = "Prev Error" })
+map("n", "]w", function() jump_diag(1, vim.diagnostic.severity.WARN) end, { desc = "Next Warning" })
+map("n", "[w", function() jump_diag(-1, vim.diagnostic.severity.WARN) end, { desc = "Prev Warning" })
 
 -- Git (navigation, preview, revert)
 map("n", "]h", function() require("bare.git").next_hunk() end, { desc = "Next Git Hunk" })
